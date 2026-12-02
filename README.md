@@ -1,281 +1,148 @@
-# 🧭 RepoSense — Chat With Any Codebase
+# 🤖 GitHub Repo Assistant — Workshop Demos
 
-> An AI assistant that answers questions about a GitHub project by combining **document retrieval (RAG)**, **conversation memory**, and **live GitHub data**, built up in three stages so you can see how each idea adds capability.
+Three progressive demos showing RAG → LangChain → MCP,
+all built around answering questions about the FastAPI repository.
 
-The demo knowledge base is the [FastAPI](https://github.com/tiangolo/fastapi) repository. Everything runs on free tools: embeddings are computed locally on your CPU, and chat responses come from the free tier of the Groq API.
-
----
-
-## 📑 Table of Contents
-
-1. [Why this project](#-why-this-project)
-2. [The three stages](#-the-three-stages)
-3. [How it works](#-how-it-works)
-4. [Tech stack](#-tech-stack)
-5. [Project structure](#-project-structure)
-6. [Getting started](#-getting-started)
-7. [Running it](#-running-it)
-8. [Web interface](#-web-interface)
-9. [API reference](#-api-reference)
-10. [Configuration](#-configuration)
-11. [Example questions](#-example-questions)
-12. [Troubleshooting](#-troubleshooting)
-13. [Roadmap](#-roadmap)
-14. [Team](#-team)
+**Model stack (fully free):**
+| Role | Model | Where it runs | Cost |
+|------|-------|---------------|------|
+| Embeddings | `all-MiniLM-L6-v2` (sentence-transformers) | Locally on your CPU | Free |
+| Chat / Agent | `llama-3.1-8b-instant` | Groq Inference API | Free tier |
 
 ---
 
-## 💡 Why this project
-
-Reading an unfamiliar repository is slow. The answer you need might be in the docs, in an open issue, in a pull request, or in the file tree, and a plain LLM knows none of that reliably.
-
-This project shows how to close that gap step by step:
-
-| Limitation of a plain chatbot | How we fix it |
-|---|---|
-| It doesn't know the project's docs | Retrieve relevant chunks and add them to the prompt (**RAG**) |
-| It forgets what you just asked | Add a rolling conversation buffer (**memory**) |
-| It can't see live issues, PRs or stars | Give an agent **tools** that call the GitHub API |
-
----
-
-## 🪜 The three stages
-
-Each stage is a standalone script that builds on the one before it.
-
-### Stage 1: Pure RAG (`rag_assistant.py`)
-Hand-built retrieval pipeline with no framework: chunk text → embed with `all-MiniLM-L6-v2` → store in a **FAISS** index → fetch the top 4 matches → send them to Groq with the question. The index is saved to `faiss_store/`, so later runs start instantly.
-
-*Limits:* no memory, no live data. This is intentional, and it motivates stage 2.
-
-### Stage 2: RAG + LangChain (`rag_langchain_assistant.py`)
-Downloads nine FastAPI documentation pages (README, CONTRIBUTING, features, tutorial pages, deployment), splits them with `RecursiveCharacterTextSplitter`, and stores them in **Chroma**. A `ConversationalRetrievalChain` with a 5-turn memory window means follow-ups like *"show me an example"* now work.
-
-*Limits:* still only knows what was indexed.
-
-### Stage 3: Agent + live GitHub tools (`rag_mcp_assistant.py`)
-An agent chooses between five tools by reading their descriptions, which is the same idea behind MCP (Model Context Protocol):
-
-| Tool | Source | Purpose |
-|---|---|---|
-| `search_fastapi_docs` | Chroma (local) | Documentation Q&A |
-| `search_github_issues` | GitHub API | Find open issues |
-| `search_github_prs` | GitHub API | Find open pull requests |
-| `browse_repo_files` | GitHub API | Explore the file tree |
-| `get_repo_stats` | GitHub API | Stars, forks and similar stats |
-
-Because tools describe themselves, you can add a new one without touching the agent logic.
-
----
-
-## ⚙️ How it works
-
-```
-Stage 1   Question → embed → FAISS search → top-K chunks → prompt → Groq → answer
-
-Stage 2   Question → LangChain chain ──► Chroma retriever
-                          │                    │
-                          └── chat memory ◄────┘ → prompt → Groq → answer
-
-Stage 3   Question → Agent ──► reads tool descriptions ──► picks tool(s)
-                                 ├─ docs search   (Chroma)
-                                 ├─ issues        (GitHub API)
-                                 ├─ pull requests (GitHub API)
-                                 ├─ file browser  (GitHub API)
-                                 └─ repo stats    (GitHub API)
-                              ──► combines results → answer
-```
-
-**Chunking defaults:** 500 characters per chunk, 50 overlap, top-4 retrieval.
-
----
-
-## 🧰 Tech stack
-
-| Layer | Technology |
-|---|---|
-| Language | Python 3 |
-| Embeddings | `sentence-transformers` · `all-MiniLM-L6-v2` (local, ~90 MB, downloaded once) |
-| Vector stores | FAISS (stage 1) · Chroma (stages 2–3) |
-| Orchestration | LangChain |
-| LLM | Groq API (free tier) |
-| Backend | FastAPI + Uvicorn + Server-Sent Events (`sse-starlette`) |
-| Frontend | Single-file HTML/CSS/JS (`index.html`) |
-| Live data | GitHub REST API |
-
----
-
-## 🗂 Project structure
-
-```
-.
-├── rag_assistant.py             # Stage 1 – raw RAG with FAISS
-├── rag_langchain_assistant.py   # Stage 2 – LangChain + Chroma + memory
-├── rag_mcp_assistant.py         # Stage 3 – tool-using agent + GitHub API
-├── server.py                    # FastAPI server exposing any stage over HTTP
-├── index.html                   # Browser chat UI
-├── requirements.txt
-├── env.example                  # Template for your .env file
-└── README.md
-```
-
-Folders created at runtime: `faiss_store/` (stage 1) and `chroma_db/` (stages 2–3).
-
----
-
-## 🚀 Getting started
-
-**Prerequisites:** Python 3.9+ and a free [Groq API key](https://console.groq.com) (no credit card required).
+## Setup (do this once before any demo)
 
 ```bash
-# 1. Clone
-git clone https://github.com/nidhi-ii24/Github-Repo-Assistant.git
-cd Github-Repo-Assistant
+# 1. Clone / navigate to this folder
+cd github-repo-assistant
 
-# 2. Virtual environment
+# 2. Create a virtual environment
 python -m venv venv
-source venv/bin/activate        # macOS / Linux
-venv\Scripts\activate           # Windows
+source venv/bin/activate      # Mac/Linux
+venv\Scripts\activate         # Windows
 
-# 3. Dependencies
+# 3. Install all dependencies
 pip install -r requirements.txt
 
-# 4. Environment variables
-cp env.example .env             # Windows: copy env.example .env
+# 4. Set up your API keys
+cp .env.example .env
+# Edit .env and add your GROQ_API_KEY (free at console.groq.com)
+# Optionally add GITHUB_TOKEN to avoid GitHub rate limits in Demo 3
 ```
 
-Open `.env` and set:
+### Getting a free Groq API key
+1. Go to [console.groq.com](https://console.groq.com) and sign up (no credit card needed)
+2. Click **API Keys → Create API Key**
+3. Copy the key (starts with `gsk_`) into your `.env` file as `GROQ_API_KEY`
 
-```env
-GROQ_API_KEY=gsk_your_key_here
-# Optional, but recommended for stage 3 (lifts GitHub's 60 requests/hour limit)
-GITHUB_TOKEN=ghp_your_token_here
-```
-
-> ℹ️ The first run downloads the embedding model once; after that it loads from cache.
+### First run note
+On the very first run, `sentence-transformers` downloads the embedding model
+(`all-MiniLM-L6-v2`, ~90MB) and caches it locally. Subsequent runs are instant.
 
 ---
 
-## ▶️ Running it
+## Demo 1 — Pure RAG
 
-### Option A: Terminal chat
+**Teaches:** Chunking, local embeddings, FAISS, similarity search, prompt augmentation
 
 ```bash
-python rag_assistant.py             # Stage 1
-python rag_langchain_assistant.py   # Stage 2
-python rag_mcp_assistant.py         # Stage 3
+python rag_assistant.py
 ```
 
-### Option B: Browser UI
+**FAISS persistence:** The index is saved to `./faiss_store/` after the first run.
+Subsequent runs load from disk instantly — no re-fetching or re-embedding.
+Delete `./faiss_store/` to force a rebuild.
 
-1. Open `server.py` and set `ACTIVE_DEMO = 1`, `2`, or `3`.
-2. Start the server:
-   ```bash
-   python server.py
-   ```
-3. Open `index.html` in your browser. It talks to `http://localhost:8000`.
-
----
-
-## 🖥 Web interface
-
-- Chat view with suggested questions in a sidebar, tailored to the active stage
-- Answers arrive as an event stream, along with log lines showing which sources or tools were used
-- CORS is enabled, so the HTML file can be opened straight from disk
+**Cliffhanger questions at the end:**
+> "What did I just ask you?" → Will fail. No memory. Sets up Demo 2.
+> "What are the open GitHub issues about performance?" → Will fail. No live data. Sets up Demo 3.
 
 ---
 
-## 🔌 API reference
+## Demo 2 — RAG + LangChain
 
-Base URL: `http://localhost:8000`
+**Teaches:** LangChain chains, RecursiveTextSplitter, Chroma persistence, ConversationMemory
 
-### `GET /info`
-Returns the active stage and its suggested prompts.
-
-```json
-{ "demo": 2, "label": "Demo 2 — RAG + LangChain ...", "tips": ["..."] }
+```bash
+python rag_langchain_assistant.py
 ```
 
-### `POST /chat`
-Body: `{ "query": "How do I define a path parameter?" }`
-Responds with a Server-Sent Events stream:
+**Note:** On first run it embeds docs and saves to `./chroma_db/`.
+Subsequent runs load from disk instantly. Delete `./chroma_db/` to force rebuild.
 
-| Event | Payload |
-|---|---|
-| `log` | A line describing sources or tool usage |
-| `answer` | The final answer text |
-| `done` | End of stream |
-| `error` | Error message |
+**Show the audience:**
+- Ask a follow-up like "Can you show me an example?" after any answer
+- Ask "What did I first ask you?" — memory works now!
 
-An empty query returns HTTP 400.
+**Cliffhanger question at the end:**
+> "What are the open GitHub issues about WebSockets?"
+> → Will fail. We have no live tools. Sets up Demo 3.
 
 ---
 
-## 🔧 Configuration
+## Demo 3 — RAG + LangChain + MCP
 
-| Setting | Where | Default |
-|---|---|---|
-| `GROQ_API_KEY` | `.env` | required |
-| `GITHUB_TOKEN` | `.env` | optional |
-| `GROQ_MODEL` | `.env` (stage 1) | `openai/gpt-oss-20b`, with automatic fallback to `openai/gpt-oss-120b` |
-| `ACTIVE_DEMO` | `server.py` | `2` |
-| `GITHUB_REPO` | `rag_mcp_assistant.py` | `tiangolo/fastapi` |
-| `CHUNK_SIZE` / `CHUNK_OVERLAP` / `TOP_K` | each script | 500 / 50 / 4 |
+**Teaches:** Agent reasoning (function calling), tool selection, MCP pattern, live GitHub data
 
-**Pointing it at a different repository:** change `GITHUB_REPO` in `rag_mcp_assistant.py`, update the document URLs in `load_documents()` in `rag_langchain_assistant.py`, then delete `chroma_db/` so the index rebuilds.
+```bash
+python rag_mcp_assistant.py
+```
 
----
+**Note:** Reuses `./chroma_db/` if it exists from Demo 2. Otherwise builds fresh.
+`verbose=True` by default so the audience sees the agent's tool selection.
 
-## 💬 Example questions
+Because Groq's Llama supports OpenAI-compatible function calling, Demo 3 uses
+`create_openai_functions_agent` — more reliable tool selection than ReAct text loops.
 
-| Try this | Expected behaviour |
-|---|---|
-| "What are path parameters in FastAPI?" | Answered from indexed docs |
-| "Can you show me an example?" | Stage 2+: uses chat memory |
-| "What did I first ask you?" | Stage 2+: recalled; stage 1: fails by design |
-| "Any open issues about WebSockets?" | Stage 3: calls the issues tool |
-| "What features are being worked on right now?" | Stage 3: calls the PR tool |
-| "How many stars does FastAPI have?" | Stage 3: calls the stats tool |
-| "Compare the docs on routing with open routing issues" | Stage 3: uses several tools |
+**Key demo moment — ask this sequence:**
+1. "How do I define a path parameter?" → uses RAG tool
+2. "Are there any open issues about path params?" → uses GitHub issues tool
+3. "How many stars does FastAPI have?" → uses repo stats tool
+4. "Compare what the docs say about routing vs any open routing issues" → MULTIPLE tools
 
 ---
 
-## 🩺 Troubleshooting
+## Architecture at a Glance
+
+```
+Demo 1: User → [Embed Query (local)] → FAISS → [Top-K chunks] → [Prompt] → Groq → Answer
+
+Demo 2: User → LangChain Chain → Chroma Retriever → [Augmented Prompt + Memory] → Groq → Answer
+
+Demo 3: User → LangChain Agent → [Reads tool descriptions] → Picks tool(s):
+                                    ├── search_fastapi_docs    (Chroma RAG)
+                                    ├── search_github_issues   (Live GitHub API)
+                                    ├── search_github_prs      (Live GitHub API)
+                                    ├── browse_repo_files      (Live GitHub API)
+                                    └── get_repo_stats         (Live GitHub API)
+                                  → Synthesizes results → Answer
+```
+
+---
+
+## What MCP Means in Demo 3
+
+In Demo 3, the agent discovers tools by reading their **descriptions** — it's never
+hardcoded to call a specific tool for a specific query. This is the MCP pattern:
+
+- Tools **self-describe** what they do
+- Agents **reason** about which tool fits the query (via function calling)
+- New tools can be added without changing agent logic
+
+In production, these tool descriptions would live on an **MCP server**, and the agent
+would auto-discover them at runtime.
+
+---
+
+## Troubleshooting
 
 | Problem | Fix |
-|---|---|
-| `faiss-cpu` fails to install | `pip install faiss-cpu --no-cache-dir` |
-| First run is slow | Embedding model is downloading (one time) |
-| Groq rate limit or model error | Wait a minute, or set `GROQ_MODEL` to another available model |
-| GitHub rate-limit errors | Add `GITHUB_TOKEN` to `.env` |
-| Chroma won't load | Delete `chroma_db/` and rerun |
-| FAISS won't load | Delete `faiss_store/` and rerun |
-| `hub.pull` fails in stage 3 | `pip install langchainhub` and check your internet connection |
-| UI shows no response | Confirm `python server.py` is running on port 8000 |
-
----
-
-## 🛣 Roadmap
-
-- [ ] Accept any repository URL from the UI instead of a hard-coded repo
-- [ ] Index source code, not just documentation
-- [ ] Real token streaming in the chat window
-- [ ] Persistent per-user chat history
-- [ ] Run the tools through a real MCP server
-- [ ] Docker setup for one-command start
-
----
-
-## 👥 Team
-
-| Name | Role |
-|---|---|
-| _Your name_ | _e.g. RAG pipeline_ |
-| _Teammate_ | _e.g. Frontend_ |
-| _Teammate_ | _e.g. Agent & GitHub tools_ |
-
----
-
-## 📄 License
-
-Add a license of your choice (for example MIT) before publishing.
+|---------|-----|
+| `faiss` install fails | Try `pip install faiss-cpu --no-cache-dir` |
+| `sentence-transformers` slow first run | Normal — downloading ~90MB model once |
+| Groq rate limit hit | Free tier is generous; wait a minute and retry |
+| GitHub rate limit errors | Add `GITHUB_TOKEN` to your `.env` |
+| Chroma errors on load | Delete `chroma_db/` folder and let it rebuild |
+| FAISS errors on load (Demo 1) | Delete `faiss_store/` folder and let it rebuild |
+| `hub.pull` fails (Demo 3) | Run `pip install langchainhub` and check internet access |
